@@ -1,0 +1,1405 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Dead Grid Defense</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@400;600;700;800&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #10120f;
+      --panel: rgba(25, 29, 23, 0.78);
+      --panel-strong: rgba(19, 22, 18, 0.92);
+      --line: rgba(238, 229, 197, 0.14);
+      --text: #f4eddc;
+      --muted: #b8ad95;
+      --accent: #d35243;
+      --good: #9fb569;
+      --warn: #dba64a;
+      --mono: "JetBrains Mono", ui-monospace, monospace;
+      --sans: "Outfit", ui-sans-serif, system-ui, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+    html, body { width: 100%; height: 100%; margin: 0; overflow: hidden; }
+    body {
+      font-family: var(--sans);
+      color: var(--text);
+      background: var(--bg);
+      letter-spacing: 0;
+      user-select: none;
+    }
+
+    #game {
+      position: fixed;
+      inset: 0;
+      display: block;
+      width: 100%;
+      height: 100%;
+      background: #11140f;
+      cursor: default;
+    }
+
+    #game.placing {
+      cursor: crosshair;
+    }
+
+    body::after {
+      content: "";
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0.13;
+      background-image:
+        linear-gradient(rgba(244, 237, 220, 0.05) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(244, 237, 220, 0.04) 1px, transparent 1px);
+      background-size: 42px 42px;
+      mix-blend-mode: overlay;
+    }
+
+    .hud {
+      position: fixed;
+      top: 18px;
+      left: 18px;
+      right: 18px;
+      display: grid;
+      grid-template-columns: 1fr auto;
+      gap: 14px;
+      align-items: start;
+      pointer-events: none;
+    }
+
+    .topbar, .buildbar, .sidepanel, .notice, .modal {
+      border: 1px solid var(--line);
+      background: var(--panel);
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.06), 0 20px 60px rgba(0,0,0,0.28);
+      backdrop-filter: blur(14px);
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      align-items: center;
+      padding: 10px;
+      border-radius: 14px;
+      width: max-content;
+      max-width: 100%;
+      pointer-events: auto;
+      outline: 1px solid rgba(255,255,255,0.03);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 0 12px 0 2px;
+      min-width: 180px;
+    }
+
+    .brand-mark {
+      width: 34px;
+      height: 34px;
+      display: grid;
+      place-items: center;
+      border-radius: 10px;
+      background: #32201c;
+      border: 1px solid rgba(211,82,67,0.36);
+      color: #ff8b77;
+      font-family: var(--mono);
+      font-weight: 700;
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 16px;
+      line-height: 1;
+      letter-spacing: 0;
+    }
+
+    .brand small, .stat span, .hint { color: var(--muted); }
+    .brand small {
+      display: block;
+      margin-top: 4px;
+      font: 700 10px/1 var(--mono);
+      text-transform: uppercase;
+    }
+
+    .stat {
+      display: grid;
+      min-width: 82px;
+      gap: 2px;
+      padding: 8px 10px;
+      border-left: 1px solid var(--line);
+    }
+
+    .stat span {
+      font: 700 10px/1 var(--mono);
+      text-transform: uppercase;
+    }
+
+    .stat strong {
+      font: 700 18px/1 var(--mono);
+      color: var(--text);
+    }
+
+    .button {
+      appearance: none;
+      border: 1px solid rgba(244,237,220,0.14);
+      color: var(--text);
+      background: rgba(244,237,220,0.06);
+      border-radius: 11px;
+      min-height: 42px;
+      padding: 9px 12px;
+      font: 700 12px/1.1 var(--sans);
+      cursor: pointer;
+      transition: transform .28s cubic-bezier(.2,.7,.2,1), background .28s cubic-bezier(.2,.7,.2,1), border-color .28s cubic-bezier(.2,.7,.2,1);
+    }
+
+    .button:hover { background: rgba(244,237,220,0.11); border-color: rgba(244,237,220,0.24); }
+    .button:active { transform: translateY(1px) scale(0.98); }
+    .button.primary { background: #74352e; border-color: rgba(255,139,119,0.35); }
+    .button.primary:hover { background: #864136; }
+    .button:disabled { cursor: not-allowed; opacity: .45; }
+
+    .sidepanel {
+      width: 274px;
+      padding: 14px;
+      border-radius: 16px;
+      pointer-events: auto;
+      transition: border-color .35s cubic-bezier(.2,.7,.2,1), background .35s cubic-bezier(.2,.7,.2,1), transform .35s cubic-bezier(.2,.7,.2,1);
+    }
+
+    .sidepanel.selected {
+      border-color: rgba(159,181,105,0.42);
+      background: rgba(30, 36, 24, 0.84);
+      transform: translateY(2px);
+    }
+
+    .sidepanel h2, .buildbar h2 {
+      margin: 0 0 10px;
+      font-size: 13px;
+      color: #efe4ce;
+    }
+
+    .details {
+      display: grid;
+      gap: 9px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+
+    .details strong { color: var(--text); }
+    .tower-title {
+      display: flex;
+      justify-content: space-between;
+      gap: 10px;
+      align-items: baseline;
+    }
+    .tower-title span {
+      color: var(--good);
+      font: 700 11px/1 var(--mono);
+    }
+    .action-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .meter {
+      width: 100%;
+      height: 9px;
+      border: 1px solid rgba(255,255,255,0.12);
+      background: rgba(0,0,0,0.28);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .meter i {
+      display: block;
+      height: 100%;
+      width: 100%;
+      background: linear-gradient(90deg, #a3b867, #dba64a, #d35243);
+      transform-origin: left center;
+    }
+
+    .buildbar {
+      position: fixed;
+      left: 18px;
+      bottom: 18px;
+      width: min(780px, calc(100vw - 36px));
+      padding: 12px;
+      border-radius: 16px;
+      pointer-events: auto;
+      background:
+        linear-gradient(135deg, rgba(211,82,67,0.08), transparent 36%),
+        var(--panel);
+    }
+
+    .buildgrid {
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 10px;
+    }
+
+    .build {
+      position: relative;
+      overflow: hidden;
+      display: grid;
+      grid-template-columns: 42px 1fr auto;
+      gap: 10px;
+      align-items: center;
+      text-align: left;
+      width: 100%;
+      border-radius: 13px;
+      padding: 9px;
+    }
+
+    .build.active {
+      border-color: rgba(211,82,67,0.64);
+      background: rgba(211,82,67,0.16);
+    }
+
+    .build.active::after {
+      content: "";
+      position: absolute;
+      inset: auto 10px 7px 61px;
+      height: 2px;
+      border-radius: 999px;
+      background: var(--accent);
+      box-shadow: 0 0 18px rgba(211,82,67,0.48);
+    }
+
+    .build-icon {
+      width: 42px;
+      height: 42px;
+      border-radius: 11px;
+      display: grid;
+      place-items: center;
+      font: 800 17px/1 var(--mono);
+      background: rgba(0,0,0,0.22);
+      border: 1px solid rgba(244,237,220,0.12);
+      color: #f6dec2;
+    }
+
+    .build b { display: block; font-size: 13px; margin-bottom: 2px; }
+    .build span { display: block; font-size: 11px; color: var(--muted); }
+    .cost { font: 700 13px/1 var(--mono); color: #f0c46a; }
+
+    .placement-hint {
+      color: #e5c97d;
+      font: 700 11px/1.35 var(--mono);
+      text-transform: uppercase;
+    }
+
+    .notice {
+      position: fixed;
+      left: 50%;
+      top: 28px;
+      transform: translateX(-50%) translateY(-12px);
+      opacity: 0;
+      padding: 10px 14px;
+      border-radius: 999px;
+      color: #f6e8cf;
+      font: 700 12px/1 var(--mono);
+      pointer-events: none;
+      transition: transform .35s cubic-bezier(.2,.7,.2,1), opacity .35s cubic-bezier(.2,.7,.2,1);
+    }
+
+    .notice.show { transform: translateX(-50%) translateY(0); opacity: 1; }
+
+    .toast {
+      position: fixed;
+      right: 22px;
+      bottom: 24px;
+      color: rgba(244,237,220,0.68);
+      font: 700 11px/1.4 var(--mono);
+      text-align: right;
+      pointer-events: none;
+      text-shadow: 0 2px 16px rgba(0,0,0,0.5);
+    }
+
+    .modal-wrap {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      place-items: center;
+      background: radial-gradient(circle at 45% 42%, rgba(120,49,40,0.24), transparent 34%), rgba(10,12,9,0.66);
+      pointer-events: auto;
+      transition: opacity .45s cubic-bezier(.2,.7,.2,1), visibility .45s cubic-bezier(.2,.7,.2,1);
+    }
+
+    .modal-wrap.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
+    .modal {
+      width: min(560px, calc(100vw - 30px));
+      border-radius: 22px;
+      padding: 28px;
+      background: var(--panel-strong);
+      animation: rise .7s cubic-bezier(.2,.7,.2,1) both;
+    }
+
+    .modal h2 {
+      margin: 0 0 12px;
+      font-size: clamp(34px, 8vw, 72px);
+      line-height: .88;
+      letter-spacing: 0;
+    }
+
+    .modal p {
+      margin: 0 0 20px;
+      max-width: 48ch;
+      color: #c9bda4;
+      font-size: 16px;
+      line-height: 1.55;
+    }
+
+    .modal-actions {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+    }
+
+    .kbd {
+      display: inline-grid;
+      place-items: center;
+      min-width: 22px;
+      height: 22px;
+      padding: 0 7px;
+      margin: 0 2px;
+      border-radius: 6px;
+      border: 1px solid rgba(244,237,220,0.16);
+      background: rgba(0,0,0,0.22);
+      color: #f4eddc;
+      font: 700 11px/1 var(--mono);
+    }
+
+    @keyframes rise {
+      from { transform: translateY(20px); opacity: 0; filter: blur(8px); }
+      to { transform: translateY(0); opacity: 1; filter: blur(0); }
+    }
+
+    @media (max-width: 760px) {
+      .hud { left: 10px; right: 10px; top: 10px; grid-template-columns: 1fr; }
+      .topbar { width: 100%; }
+      .brand { width: 100%; }
+      .sidepanel { width: 100%; display: none; }
+      .buildbar { left: 10px; right: 10px; bottom: 10px; width: auto; }
+      .buildgrid { grid-template-columns: 1fr; }
+      .build { min-height: 56px; }
+      .toast { display: none; }
+      .modal { padding: 22px; }
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game"></canvas>
+
+  <div class="hud">
+    <div class="topbar">
+      <div class="brand">
+        <div class="brand-mark">DG</div>
+        <div>
+          <h1>Dead Grid Defense</h1>
+          <small>Nightfall breach protocol</small>
+        </div>
+      </div>
+      <div class="stat"><span>Scrap</span><strong id="scrap">220</strong></div>
+      <div class="stat"><span>Lives</span><strong id="lives">20</strong></div>
+      <div class="stat"><span>Wave</span><strong id="wave">0</strong></div>
+      <div class="stat"><span>Threat</span><strong id="threat">0</strong></div>
+      <button class="button primary" id="waveBtn">Start wave</button>
+    </div>
+
+    <aside class="sidepanel" id="sidepanel">
+      <h2>Command</h2>
+      <div class="details" id="details">
+        <div><strong>Select a defense</strong> and click open ground near the road.</div>
+        <div>Survive waves to unlock tougher infected.</div>
+        <div class="meter"><i id="waveMeter"></i></div>
+      </div>
+    </aside>
+  </div>
+
+  <section class="buildbar">
+    <h2>Build defenses</h2>
+    <div class="buildgrid">
+      <button class="button build" data-build="turret">
+        <i class="build-icon">T</i>
+        <span><b>Basic Turret</b><span>Medium range, steady fire</span></span>
+        <em class="cost">80</em>
+      </button>
+      <button class="button build" data-build="sniper">
+        <i class="build-icon">S</i>
+        <span><b>Sniper Tower</b><span>Long range, heavy damage</span></span>
+        <em class="cost">145</em>
+      </button>
+      <button class="button build" data-build="mine">
+        <i class="build-icon">M</i>
+        <span><b>Grave Mine</b><span>One-shot area blast</span></span>
+        <em class="cost">55</em>
+      </button>
+    </div>
+  </section>
+
+  <div class="notice" id="notice">Not enough scrap</div>
+  <div class="toast">Click defenses to inspect or upgrade. Press <span class="kbd">Esc</span> to cancel placement.</div>
+
+  <div class="modal-wrap" id="modal">
+    <div class="modal">
+      <h2 id="modalTitle">Hold the last road.</h2>
+      <p id="modalCopy">Place turrets, sniper towers, and mines before each wave. Zombies get faster and tougher. If enough reach the base, the outpost falls.</p>
+      <div class="modal-actions">
+        <button class="button primary" id="startBtn">Start defense</button>
+        <button class="button" id="howBtn">Show controls</button>
+      </div>
+    </div>
+  </div>
+
+  <script type="module">
+    import * as THREE from "https://unpkg.com/three@0.160.0/build/three.module.js";
+
+    const canvas = document.getElementById("game");
+    const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x12150f);
+    scene.fog = new THREE.FogExp2(0x12150f, 0.032);
+
+    const camera = new THREE.PerspectiveCamera(42, 1, 0.1, 120);
+    camera.position.set(0, 20, 20);
+    camera.lookAt(0, 0, 0);
+
+    const raycaster = new THREE.Raycaster();
+    const pointer = new THREE.Vector2();
+    const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+    const clock = new THREE.Clock();
+
+    const ui = {
+      scrap: document.getElementById("scrap"),
+      lives: document.getElementById("lives"),
+      wave: document.getElementById("wave"),
+      threat: document.getElementById("threat"),
+      waveBtn: document.getElementById("waveBtn"),
+      waveMeter: document.getElementById("waveMeter"),
+      sidepanel: document.getElementById("sidepanel"),
+      details: document.getElementById("details"),
+      notice: document.getElementById("notice"),
+      modal: document.getElementById("modal"),
+      modalTitle: document.getElementById("modalTitle"),
+      modalCopy: document.getElementById("modalCopy"),
+      startBtn: document.getElementById("startBtn"),
+      howBtn: document.getElementById("howBtn"),
+      buildButtons: [...document.querySelectorAll("[data-build]")]
+    };
+
+    const path = [
+      new THREE.Vector3(-14, 0, -7),
+      new THREE.Vector3(-8, 0, -7),
+      new THREE.Vector3(-7, 0, -2),
+      new THREE.Vector3(-1, 0, -2),
+      new THREE.Vector3(0, 0, 4),
+      new THREE.Vector3(7, 0, 4),
+      new THREE.Vector3(8, 0, -3),
+      new THREE.Vector3(14, 0, -3)
+    ];
+
+    const towerStats = {
+      turret: { name: "Basic Turret", cost: 80, range: 4.8, damage: 20, fireRate: 1.1, upgrade: 65, color: 0xdba64a },
+      sniper: { name: "Sniper Tower", cost: 145, range: 8.8, damage: 76, fireRate: 0.42, upgrade: 105, color: 0xaebf86 },
+      mine: { name: "Grave Mine", cost: 55, range: 2.3, damage: 86, fireRate: 0, upgrade: 45, color: 0xd35243 }
+    };
+
+    const state = {
+      started: false,
+      gameOver: false,
+      scrap: 220,
+      lives: 20,
+      wave: 0,
+      placing: null,
+      selected: null,
+      waveActive: false,
+      spawnQueue: [],
+      spawnTimer: 0,
+      waveTotal: 0,
+      escaped: 0,
+      preview: {
+        type: null,
+        tower: null,
+        valid: null
+      }
+    };
+
+    const enemies = [];
+    const towers = [];
+    const effects = [];
+    const blocked = [];
+
+    const mats = {
+      ground: new THREE.MeshStandardMaterial({ color: 0x22271c, roughness: 0.96, metalness: 0.02 }),
+      road: new THREE.MeshStandardMaterial({ color: 0x4a4538, roughness: 0.9 }),
+      roadEdge: new THREE.MeshStandardMaterial({ color: 0x7a6c51, roughness: 0.84 }),
+      base: new THREE.MeshStandardMaterial({ color: 0x6a2822, roughness: 0.72, metalness: 0.05 }),
+      zombie: new THREE.MeshStandardMaterial({ color: 0x5f7745, roughness: 0.82 }),
+      runner: new THREE.MeshStandardMaterial({ color: 0x879a51, roughness: 0.82 }),
+      brute: new THREE.MeshStandardMaterial({ color: 0x6d4b3f, roughness: 0.82 }),
+      hit: new THREE.MeshStandardMaterial({ color: 0xffe0a7, roughness: 0.35, emissive: 0x4a210f }),
+      dark: new THREE.MeshStandardMaterial({ color: 0x191b18, roughness: 0.82 }),
+      metal: new THREE.MeshStandardMaterial({ color: 0x747160, roughness: 0.42, metalness: 0.32 }),
+      mine: new THREE.MeshStandardMaterial({ color: 0x47221d, roughness: 0.72, emissive: 0x210805 }),
+      beam: new THREE.LineBasicMaterial({ color: 0xffcf8a, transparent: true, opacity: 0.95 }),
+      sniperBeam: new THREE.LineBasicMaterial({ color: 0xb7e0a1, transparent: true, opacity: 0.95 })
+    };
+
+    setupScene();
+    resize();
+    updateUi();
+    renderer.setAnimationLoop(loop);
+
+    window.addEventListener("resize", resize);
+    canvas.addEventListener("pointerdown", onPointerDown);
+    canvas.addEventListener("pointermove", onPointerMove);
+    canvas.addEventListener("pointerleave", hidePlacementPreview);
+    window.addEventListener("keydown", (event) => {
+      if (event.key === "Escape") {
+        setPlacing(null);
+        setSelected(null);
+      }
+    });
+
+    ui.startBtn.addEventListener("click", startGame);
+    ui.howBtn.addEventListener("click", () => {
+      notify("Pick a defense, click the field, start waves");
+    });
+    ui.waveBtn.addEventListener("click", startWave);
+    ui.buildButtons.forEach((button) => {
+      button.addEventListener("click", () => {
+        const type = button.dataset.build;
+        if (!state.started || state.gameOver) return;
+        setPlacing(state.placing === type ? null : type);
+        setSelected(null);
+      });
+    });
+
+    function setupScene() {
+      const hemi = new THREE.HemisphereLight(0xf3e6c6, 0x222816, 1.45);
+      scene.add(hemi);
+
+      const moon = new THREE.DirectionalLight(0xf8d6a6, 2.2);
+      moon.position.set(-7, 16, 11);
+      moon.castShadow = true;
+      moon.shadow.mapSize.set(2048, 2048);
+      moon.shadow.camera.left = -24;
+      moon.shadow.camera.right = 24;
+      moon.shadow.camera.top = 24;
+      moon.shadow.camera.bottom = -24;
+      scene.add(moon);
+
+      const ground = new THREE.Mesh(new THREE.BoxGeometry(34, 0.2, 22), mats.ground);
+      ground.position.y = -0.12;
+      ground.receiveShadow = true;
+      ground.name = "ground";
+      scene.add(ground);
+
+      drawPath();
+      drawBase();
+      drawGraves();
+      drawBoundary();
+    }
+
+    function drawPath() {
+      for (let i = 0; i < path.length - 1; i++) {
+        const a = path[i];
+        const b = path[i + 1];
+        const mid = a.clone().add(b).multiplyScalar(0.5);
+        const dist = a.distanceTo(b);
+        const angle = Math.atan2(b.z - a.z, b.x - a.x);
+        const road = new THREE.Mesh(new THREE.BoxGeometry(dist, 0.12, 2.35), mats.road);
+        road.position.set(mid.x, 0.02, mid.z);
+        road.rotation.y = -angle;
+        road.receiveShadow = true;
+        scene.add(road);
+
+        const edgeA = new THREE.Mesh(new THREE.BoxGeometry(dist, 0.1, 0.12), mats.roadEdge);
+        const edgeB = edgeA.clone();
+        const side = new THREE.Vector3(Math.sin(angle), 0, Math.cos(angle)).multiplyScalar(1.24);
+        edgeA.position.copy(mid).add(side);
+        edgeB.position.copy(mid).sub(side);
+        edgeA.position.y = edgeB.position.y = 0.08;
+        edgeA.rotation.y = edgeB.rotation.y = -angle;
+        scene.add(edgeA, edgeB);
+      }
+
+      path.forEach((point, index) => {
+        const cap = new THREE.Mesh(new THREE.CylinderGeometry(index === 0 || index === path.length - 1 ? 1.25 : 1.1, 1.1, 0.14, 24), mats.road);
+        cap.position.set(point.x, 0.06, point.z);
+        cap.receiveShadow = true;
+        scene.add(cap);
+      });
+    }
+
+    function drawBase() {
+      const end = path[path.length - 1];
+      const base = new THREE.Group();
+      base.position.set(end.x + 1.4, 0, end.z);
+      const bunker = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.6, 3.4), mats.base);
+      bunker.position.y = 0.8;
+      bunker.castShadow = true;
+      bunker.receiveShadow = true;
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.2, 0.35, 3.8), mats.dark);
+      roof.position.y = 1.75;
+      roof.castShadow = true;
+      const light = new THREE.PointLight(0xd35243, 3.2, 8, 2.2);
+      light.position.set(-0.6, 2.1, 0);
+      base.add(bunker, roof, light);
+
+      for (let i = 0; i < 4; i++) {
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.16, 1, 5), mats.metal);
+        spike.position.set(-1.8, 0.5, -1.35 + i * 0.9);
+        spike.rotation.z = Math.PI / 2.7;
+        spike.castShadow = true;
+        base.add(spike);
+      }
+      scene.add(base);
+    }
+
+    function drawGraves() {
+      const graveMat = new THREE.MeshStandardMaterial({ color: 0x353729, roughness: 0.93 });
+      const positions = [
+        [-12, -2], [-10, 3], [-5, 6], [-3, -7], [3, -6], [5, 0], [10, 6], [12, 1],
+        [-14, 5], [1, 8], [11, -8], [-1, -8]
+      ];
+      positions.forEach(([x, z], i) => {
+        const grave = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.8, 0.16), graveMat);
+        grave.position.set(x, 0.38, z);
+        grave.rotation.y = (i % 5) * 0.24 - 0.32;
+        grave.castShadow = true;
+        scene.add(grave);
+      });
+    }
+
+    function drawBoundary() {
+      const fenceMat = new THREE.MeshStandardMaterial({ color: 0x2c281f, roughness: 0.86 });
+      for (let x = -15; x <= 15; x += 2) {
+        addFencePost(x, -10.5, fenceMat);
+        addFencePost(x, 10.5, fenceMat);
+      }
+      for (let z = -9; z <= 9; z += 2) {
+        addFencePost(-16.5, z, fenceMat);
+        addFencePost(16.5, z, fenceMat);
+      }
+    }
+
+    function addFencePost(x, z, mat) {
+      const post = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.75, 0.18), mat);
+      post.position.set(x, 0.32, z);
+      post.castShadow = true;
+      scene.add(post);
+    }
+
+    function startGame() {
+      clearGame();
+      state.started = true;
+      state.gameOver = false;
+      state.scrap = 220;
+      state.lives = 20;
+      state.wave = 0;
+      setPlacing(null);
+      state.waveActive = false;
+      state.spawnQueue = [];
+      state.spawnTimer = 0;
+      state.waveTotal = 0;
+      state.escaped = 0;
+      ui.modal.classList.add("hidden");
+      hidePlacementPreview();
+      updateUi();
+      updateDetails();
+      notify("Build defenses, then start wave");
+    }
+
+    function clearGame() {
+      [...enemies, ...towers, ...effects].forEach((item) => {
+        const root = item.group || item.mesh || item.line || item;
+        scene.remove(root);
+      });
+      enemies.length = 0;
+      towers.length = 0;
+      effects.length = 0;
+      blocked.length = 0;
+      setSelected(null);
+      removePlacementPreview();
+    }
+
+    function startWave() {
+      if (!state.started || state.waveActive || state.gameOver) return;
+      state.wave += 1;
+      state.waveActive = true;
+      state.escaped = 0;
+      state.spawnQueue = makeWave(state.wave);
+      state.waveTotal = state.spawnQueue.length;
+      state.spawnTimer = 0.25;
+      ui.waveBtn.disabled = true;
+      notify(`Wave ${state.wave} incoming`);
+      updateUi();
+      updateDetails();
+    }
+
+    function makeWave(wave) {
+      const queue = [];
+      const baseCount = 7 + wave * 3;
+      for (let i = 0; i < baseCount; i++) queue.push("normal");
+      if (wave >= 2) for (let i = 0; i < 2 + Math.floor(wave * 1.2); i++) queue.push("runner");
+      if (wave >= 3) for (let i = 0; i < Math.floor(wave * 0.9); i++) queue.push("brute");
+      return shuffle(queue);
+    }
+
+    function shuffle(items) {
+      for (let i = items.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [items[i], items[j]] = [items[j], items[i]];
+      }
+      return items;
+    }
+
+    function spawnEnemy(type) {
+      const waveScale = 1 + state.wave * 0.12;
+      const spec = {
+        normal: { hp: 58 * waveScale, speed: 1.8 + state.wave * 0.05, reward: 13, mat: mats.zombie, scale: 1 },
+        runner: { hp: 42 * waveScale, speed: 2.65 + state.wave * 0.07, reward: 15, mat: mats.runner, scale: 0.86 },
+        brute: { hp: 155 * waveScale, speed: 1.18 + state.wave * 0.035, reward: 28, mat: mats.brute, scale: 1.25 }
+      }[type];
+
+      const group = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.33 * spec.scale, 0.55 * spec.scale, 4, 8), spec.mat.clone());
+      body.position.y = 0.72 * spec.scale;
+      body.castShadow = true;
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.27 * spec.scale, 12, 10), spec.mat.clone());
+      head.position.y = 1.36 * spec.scale;
+      head.castShadow = true;
+      const armMat = new THREE.MeshStandardMaterial({ color: 0x2d3324, roughness: 0.9 });
+      const armA = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.52, 0.16), armMat);
+      const armB = armA.clone();
+      armA.position.set(-0.4 * spec.scale, 0.84 * spec.scale, 0);
+      armB.position.set(0.4 * spec.scale, 0.84 * spec.scale, 0);
+      armA.rotation.z = 0.45;
+      armB.rotation.z = -0.45;
+      group.add(body, head, armA, armB);
+
+      const barBack = new THREE.Mesh(new THREE.PlaneGeometry(0.95, 0.1), new THREE.MeshBasicMaterial({ color: 0x241515, transparent: true, opacity: 0.92, side: THREE.DoubleSide }));
+      const barFill = new THREE.Mesh(new THREE.PlaneGeometry(0.91, 0.065), new THREE.MeshBasicMaterial({ color: 0xa3b867, side: THREE.DoubleSide }));
+      barBack.position.y = 1.9 * spec.scale;
+      barFill.position.set(-0.02, 1.9 * spec.scale, 0.004);
+      group.add(barBack, barFill);
+
+      group.position.copy(path[0]);
+      scene.add(group);
+      enemies.push({
+        type,
+        group,
+        body,
+        head,
+        barBack,
+        barFill,
+        hp: spec.hp,
+        maxHp: spec.hp,
+        speed: spec.speed,
+        reward: spec.reward,
+        segment: 0,
+        distanceOnSegment: 0,
+        progress: 0,
+        flash: 0,
+        dead: false
+      });
+    }
+
+    function onPointerDown(event) {
+      if (!state.started || state.gameOver || event.target !== canvas) return;
+      const hit = pointerToGround(event);
+      if (!hit) return;
+
+      const nearest = getNearestTower(hit, 1.1);
+      if (nearest) {
+        setPlacing(null);
+        setSelected(nearest);
+        updateDetails();
+        notify("Defense selected");
+        return;
+      }
+
+      if (state.placing) {
+        placeDefense(state.placing, hit);
+        return;
+      }
+
+      setSelected(null);
+      updateDetails();
+    }
+
+    function onPointerMove(event) {
+      if (!state.started || state.gameOver || !state.placing || event.target !== canvas) return;
+      const hit = pointerToGround(event);
+      if (!hit) {
+        hidePlacementPreview();
+        return;
+      }
+      updatePlacementPreview(hit);
+    }
+
+    function pointerToGround(event) {
+      const rect = canvas.getBoundingClientRect();
+      pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+      pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+      raycaster.setFromCamera(pointer, camera);
+      const hit = new THREE.Vector3();
+      return raycaster.ray.intersectPlane(groundPlane, hit) ? hit : null;
+    }
+
+    function placeDefense(type, position) {
+      if (!canPlace(type, position)) return;
+      const stat = towerStats[type];
+      state.scrap -= stat.cost;
+      const tower = makeTower(type, position);
+      towers.push(tower);
+      blocked.push(position.clone());
+      scene.add(tower.group);
+      setSelected(tower);
+      setPlacing(null);
+      updateUi();
+      updateDetails();
+      notify(`${stat.name} placed`);
+    }
+
+    function getNearestTower(position, maxDistance = Infinity) {
+      let nearest = null;
+      let nearestDist = maxDistance;
+      towers.forEach((tower) => {
+        const dist = tower.group.position.distanceTo(position);
+        if (dist < nearestDist) {
+          nearest = tower;
+          nearestDist = dist;
+        }
+      });
+      return nearest;
+    }
+
+    function placementError(type, position) {
+      if (state.scrap < towerStats[type].cost) return "Not enough scrap";
+      if (position.x < -15.6 || position.x > 15.6 || position.z < -9.6 || position.z > 9.6) {
+        return "Out of bounds";
+      }
+      if (distanceToPath(position) < (type === "mine" ? 0.3 : 1.7)) {
+        return type === "mine" ? "Mines need road edge, not center" : "Too close to the road";
+      }
+      if (type === "mine" && distanceToPath(position) > 1.25) {
+        return "Place mines close to the road";
+      }
+      if (blocked.some((spot) => spot.distanceTo(position) < 1.45)) {
+        return "Too close to another defense";
+      }
+      return null;
+    }
+
+    function canPlace(type, position, options = {}) {
+      const error = placementError(type, position);
+      if (error && !options.silent) notify(error);
+      return !error;
+    }
+
+    function makeTower(type, position) {
+      const stat = towerStats[type];
+      const group = new THREE.Group();
+      group.position.set(position.x, 0, position.z);
+
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.74, 0.34, 20), mats.dark);
+      base.position.y = 0.17;
+      base.castShadow = true;
+      base.receiveShadow = true;
+      group.add(base);
+
+      let barrel = null;
+      if (type === "turret") {
+        const head = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.46, 0.72), new THREE.MeshStandardMaterial({ color: 0x6b6250, roughness: 0.54, metalness: 0.28 }));
+        head.position.y = 0.72;
+        head.castShadow = true;
+        barrel = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.18, 0.88), mats.metal);
+        barrel.position.set(0, 0.75, -0.62);
+        barrel.castShadow = true;
+        group.add(head, barrel);
+      } else if (type === "sniper") {
+        const towerBody = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.52, 1.55, 6), new THREE.MeshStandardMaterial({ color: 0x3c4434, roughness: 0.72 }));
+        towerBody.position.y = 0.95;
+        towerBody.castShadow = true;
+        const nest = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.38, 0.9), new THREE.MeshStandardMaterial({ color: 0x788066, roughness: 0.55, metalness: 0.18 }));
+        nest.position.y = 1.85;
+        nest.castShadow = true;
+        barrel = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 1.45), mats.metal);
+        barrel.position.set(0, 1.88, -0.85);
+        barrel.castShadow = true;
+        group.add(towerBody, nest, barrel);
+      } else {
+        const mine = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.66, 0.22, 18), mats.mine);
+        mine.position.y = 0.13;
+        mine.castShadow = true;
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.18, 0.32, 8), new THREE.MeshBasicMaterial({ color: 0xff816d }));
+        spike.position.y = 0.43;
+        group.add(mine, spike);
+      }
+
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(stat.range - 0.03, stat.range, 80),
+        new THREE.MeshBasicMaterial({ color: stat.color, transparent: true, opacity: 0.22, side: THREE.DoubleSide })
+      );
+      ring.rotation.x = -Math.PI / 2;
+      ring.position.y = 0.06;
+      ring.visible = false;
+      group.add(ring);
+
+      return {
+        type,
+        group,
+        barrel,
+        ring,
+        level: 1,
+        cooldown: 0,
+        spent: stat.cost,
+        range: stat.range,
+        damage: stat.damage,
+        fireRate: stat.fireRate,
+        triggerRadius: type === "mine" ? 0.82 : 0,
+        used: false
+      };
+    }
+
+    function setPlacing(type) {
+      state.placing = type;
+      canvas.classList.toggle("placing", Boolean(type));
+      if (type) ensurePlacementPreview(type);
+      else hidePlacementPreview();
+      updateBuildButtons();
+      updateDetails();
+    }
+
+    function ensurePlacementPreview(type) {
+      if (state.preview.type === type && state.preview.tower) return;
+      removePlacementPreview();
+      const previewTower = makeTower(type, new THREE.Vector3(0, 0, 0));
+      previewTower.group.visible = false;
+      previewTower.ring.visible = true;
+      previewTower.group.traverse((child) => {
+        if (!child.isMesh) return;
+        child.castShadow = false;
+        child.receiveShadow = false;
+        child.material = child.material.clone();
+        child.material.transparent = true;
+        child.material.opacity = child === previewTower.ring ? 0.28 : 0.42;
+        child.material.depthWrite = false;
+      });
+      scene.add(previewTower.group);
+      state.preview.type = type;
+      state.preview.tower = previewTower;
+      state.preview.valid = null;
+    }
+
+    function updatePlacementPreview(position) {
+      ensurePlacementPreview(state.placing);
+      const preview = state.preview.tower;
+      const valid = canPlace(state.placing, position, { silent: true });
+      preview.group.visible = true;
+      preview.group.position.set(position.x, 0.04, position.z);
+      preview.group.rotation.y += 0.025;
+      if (state.preview.valid !== valid) {
+        state.preview.valid = valid;
+        tintPlacementPreview(valid);
+      }
+    }
+
+    function tintPlacementPreview(valid) {
+      const preview = state.preview.tower;
+      if (!preview) return;
+      const color = valid ? 0x9fb569 : 0xd35243;
+      preview.group.traverse((child) => {
+        if (!child.isMesh || !child.material?.color) return;
+        child.material.color.setHex(color);
+        child.material.opacity = child === preview.ring ? (valid ? 0.24 : 0.34) : (valid ? 0.38 : 0.46);
+      });
+    }
+
+    function hidePlacementPreview() {
+      if (state.preview.tower) state.preview.tower.group.visible = false;
+    }
+
+    function removePlacementPreview() {
+      if (!state.preview.tower) return;
+      scene.remove(state.preview.tower.group);
+      state.preview.tower.group.traverse((child) => {
+        if (child.geometry) child.geometry.dispose();
+        if (child.material) child.material.dispose();
+      });
+      state.preview.type = null;
+      state.preview.tower = null;
+      state.preview.valid = null;
+    }
+
+    function setSelected(tower) {
+      if (state.selected) state.selected.ring.visible = false;
+      state.selected = tower;
+      if (state.selected) state.selected.ring.visible = true;
+      ui.sidepanel.classList.toggle("selected", Boolean(tower));
+    }
+
+    function updateDetails() {
+      if (!state.started) return;
+      if (state.selected) {
+        const t = state.selected;
+        const stat = towerStats[t.type];
+        const canUpgrade = t.level < 3 && t.type !== "mine";
+        ui.details.innerHTML = `
+          <div class="tower-title"><strong>${stat.name}</strong><span>Level ${t.level}</span></div>
+          <div>Range ${t.range.toFixed(1)} | Damage ${Math.round(t.damage)} | Rate ${t.fireRate ? t.fireRate.toFixed(2) + "/s" : "trigger"}</div>
+          <div class="meter"><i style="transform: scaleX(${Math.min(1, t.damage / 150)})"></i></div>
+          <div class="action-row">
+            <button class="button primary" id="upgradeBtn" ${!canUpgrade || state.scrap < upgradeCost(t) ? "disabled" : ""}>
+              Upgrade ${upgradeCost(t)}
+            </button>
+            <button class="button" id="sellBtn">Recycle ${Math.floor(t.spent * 0.45)}</button>
+          </div>
+        `;
+        document.getElementById("upgradeBtn")?.addEventListener("click", () => upgradeTower(t));
+        document.getElementById("sellBtn")?.addEventListener("click", () => sellTower(t));
+      } else if (state.placing) {
+        const stat = towerStats[state.placing];
+        ui.details.innerHTML = `
+          <div><strong>Placing ${stat.name}</strong></div>
+          <div class="placement-hint">Move cursor over the field to preview the defense</div>
+          <div>Cost ${stat.cost} scrap. Click valid ground.</div>
+          <div>${state.placing === "mine" ? "Mines sit close to the road and blast nearby zombies." : "Towers need clear ground outside the path."}</div>
+        `;
+      } else {
+        ui.details.innerHTML = `
+          <div><strong>Scrap economy</strong> rewards kills and wave survival.</div>
+          <div>Build before the wave. Upgrade towers between attacks.</div>
+          <div class="meter"><i id="waveMeter" style="transform: scaleX(${waveProgress()})"></i></div>
+        `;
+        ui.waveMeter = document.getElementById("waveMeter");
+      }
+    }
+
+    function upgradeCost(tower) {
+      return Math.floor(towerStats[tower.type].upgrade * tower.level * 1.2);
+    }
+
+    function upgradeTower(tower) {
+      const cost = upgradeCost(tower);
+      if (tower.level >= 3 || tower.type === "mine" || state.scrap < cost) return;
+      state.scrap -= cost;
+      tower.spent += cost;
+      tower.level += 1;
+      tower.damage *= 1.36;
+      tower.range += tower.type === "sniper" ? 1.1 : 0.7;
+      tower.fireRate *= 1.18;
+      tower.ring.geometry.dispose();
+      tower.ring.geometry = new THREE.RingGeometry(tower.range - 0.03, tower.range, 80);
+      tower.group.scale.setScalar(1 + tower.level * 0.05);
+      updateUi();
+      updateDetails();
+      notify("Defense upgraded");
+    }
+
+    function sellTower(tower) {
+      state.scrap += Math.floor(tower.spent * 0.45);
+      scene.remove(tower.group);
+      towers.splice(towers.indexOf(tower), 1);
+      const index = blocked.findIndex((spot) => spot.distanceTo(tower.group.position) < 0.05);
+      if (index >= 0) blocked.splice(index, 1);
+      setSelected(null);
+      updateUi();
+      updateDetails();
+      notify("Defense recycled");
+    }
+
+    function loop() {
+      const dt = Math.min(clock.getDelta(), 0.05);
+      if (state.started && !state.gameOver) {
+        updateSpawns(dt);
+        updateEnemies(dt);
+        updateTowers(dt);
+        updateEffects(dt);
+        checkWaveEnd();
+      }
+      renderer.render(scene, camera);
+    }
+
+    function updateSpawns(dt) {
+      if (!state.waveActive || state.spawnQueue.length === 0) return;
+      state.spawnTimer -= dt;
+      if (state.spawnTimer <= 0) {
+        spawnEnemy(state.spawnQueue.shift());
+        state.spawnTimer = Math.max(0.22, 0.76 - state.wave * 0.035);
+      }
+    }
+
+    function updateEnemies(dt) {
+      for (let i = enemies.length - 1; i >= 0; i--) {
+        const enemy = enemies[i];
+        if (enemy.dead) continue;
+
+        enemy.flash = Math.max(0, enemy.flash - dt);
+        enemy.body.material.emissive?.setHex(enemy.flash > 0 ? 0x4d1f10 : 0x000000);
+        enemy.head.material.emissive?.setHex(enemy.flash > 0 ? 0x4d1f10 : 0x000000);
+
+        const a = path[enemy.segment];
+        const b = path[enemy.segment + 1];
+        const segmentLength = a.distanceTo(b);
+        enemy.distanceOnSegment += enemy.speed * dt;
+        while (enemy.distanceOnSegment >= segmentLength && enemy.segment < path.length - 2) {
+          enemy.distanceOnSegment -= segmentLength;
+          enemy.segment += 1;
+        }
+
+        if (enemy.segment >= path.length - 2 && enemy.distanceOnSegment >= segmentLength) {
+          state.lives -= enemy.type === "brute" ? 2 : 1;
+          state.escaped += 1;
+          removeEnemy(enemy, false);
+          updateUi();
+          screenPulse();
+          if (state.lives <= 0) endGame();
+          continue;
+        }
+
+        const nextA = path[enemy.segment];
+        const nextB = path[enemy.segment + 1];
+        const t = Math.min(1, enemy.distanceOnSegment / nextA.distanceTo(nextB));
+        enemy.group.position.lerpVectors(nextA, nextB, t);
+        enemy.group.rotation.y = -Math.atan2(nextB.z - nextA.z, nextB.x - nextA.x) + Math.PI / 2;
+        enemy.progress = enemy.segment + t;
+        enemy.barBack.lookAt(camera.position);
+        enemy.barFill.lookAt(camera.position);
+        enemy.barFill.scale.x = Math.max(0.02, enemy.hp / enemy.maxHp);
+      }
+    }
+
+    function updateTowers(dt) {
+      towers.forEach((tower) => {
+        if (tower.type === "mine") {
+          updateMine(tower);
+          return;
+        }
+        tower.cooldown -= dt;
+        const target = findTarget(tower);
+        if (!target) return;
+        aimTower(tower, target);
+        if (tower.cooldown <= 0) {
+          tower.cooldown = 1 / tower.fireRate;
+          shoot(tower, target);
+        }
+      });
+    }
+
+    function updateMine(tower) {
+      if (tower.used) return;
+      const target = enemies.find((enemy) => !enemy.dead && enemy.group.position.distanceTo(tower.group.position) <= tower.triggerRadius);
+      if (!target) return;
+      tower.used = true;
+      explode(tower.group.position, tower.range, tower.damage);
+      scene.remove(tower.group);
+      towers.splice(towers.indexOf(tower), 1);
+      setSelected(state.selected === tower ? null : state.selected);
+      updateDetails();
+    }
+
+    function findTarget(tower) {
+      let best = null;
+      let progress = -Infinity;
+      enemies.forEach((enemy) => {
+        if (enemy.dead) return;
+        const dist = tower.group.position.distanceTo(enemy.group.position);
+        if (dist <= tower.range && enemy.progress > progress) {
+          best = enemy;
+          progress = enemy.progress;
+        }
+      });
+      return best;
+    }
+
+    function aimTower(tower, enemy) {
+      const dx = enemy.group.position.x - tower.group.position.x;
+      const dz = enemy.group.position.z - tower.group.position.z;
+      tower.group.rotation.y = Math.atan2(dx, dz);
+      if (tower.barrel) {
+        tower.barrel.scale.z = 1.18;
+        setTimeout(() => { if (tower.barrel) tower.barrel.scale.z = 1; }, 80);
+      }
+    }
+
+    function shoot(tower, enemy) {
+      damageEnemy(enemy, tower.damage);
+      const from = tower.group.position.clone();
+      from.y = tower.type === "sniper" ? 1.9 : 0.78;
+      const to = enemy.group.position.clone();
+      to.y = 1.0;
+      const geometry = new THREE.BufferGeometry().setFromPoints([from, to]);
+      const line = new THREE.Line(geometry, tower.type === "sniper" ? mats.sniperBeam.clone() : mats.beam.clone());
+      scene.add(line);
+      effects.push({ line, life: 0.12, maxLife: 0.12 });
+      if (tower.type === "sniper") addImpact(to, 0xb7e0a1);
+      else addImpact(to, 0xffcf8a);
+    }
+
+    function damageEnemy(enemy, amount) {
+      enemy.hp -= amount;
+      enemy.flash = 0.11;
+      enemy.group.scale.setScalar(1.05);
+      setTimeout(() => enemy.group.scale.setScalar(1), 70);
+      if (enemy.hp <= 0) removeEnemy(enemy, true);
+    }
+
+    function explode(origin, radius, damage) {
+      enemies.slice().forEach((enemy) => {
+        if (!enemy.dead && enemy.group.position.distanceTo(origin) <= radius) damageEnemy(enemy, damage);
+      });
+      const ring = new THREE.Mesh(
+        new THREE.RingGeometry(0.15, 0.22, 48),
+        new THREE.MeshBasicMaterial({ color: 0xff8b77, transparent: true, opacity: 0.7, side: THREE.DoubleSide })
+      );
+      ring.position.set(origin.x, 0.15, origin.z);
+      ring.rotation.x = -Math.PI / 2;
+      scene.add(ring);
+      effects.push({ mesh: ring, life: 0.48, maxLife: 0.48, expand: radius / 0.22 });
+      screenPulse();
+    }
+
+    function addImpact(pos, color) {
+      const flash = new THREE.Mesh(
+        new THREE.SphereGeometry(0.13, 10, 8),
+        new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.82 })
+      );
+      flash.position.copy(pos);
+      scene.add(flash);
+      effects.push({ mesh: flash, life: 0.18, maxLife: 0.18, expand: 2.4 });
+    }
+
+    function removeEnemy(enemy, killed) {
+      enemy.dead = true;
+      scene.remove(enemy.group);
+      enemies.splice(enemies.indexOf(enemy), 1);
+      if (killed) {
+        state.scrap += enemy.reward;
+        updateUi();
+      }
+    }
+
+    function updateEffects(dt) {
+      for (let i = effects.length - 1; i >= 0; i--) {
+        const effect = effects[i];
+        effect.life -= dt;
+        const pct = Math.max(0, effect.life / effect.maxLife);
+        if (effect.line) effect.line.material.opacity = pct;
+        if (effect.mesh) {
+          effect.mesh.material.opacity = pct * 0.72;
+          if (effect.expand) effect.mesh.scale.setScalar(1 + (1 - pct) * effect.expand);
+        }
+        if (effect.life <= 0) {
+          scene.remove(effect.line || effect.mesh);
+          effects.splice(i, 1);
+        }
+      }
+    }
+
+    function checkWaveEnd() {
+      if (!state.waveActive || state.spawnQueue.length || enemies.length) return;
+      state.waveActive = false;
+      const bonus = 45 + state.wave * 14 - state.escaped * 4;
+      state.scrap += Math.max(20, bonus);
+      ui.waveBtn.disabled = false;
+      notify(`Wave clear. Bonus scrap ${Math.max(20, bonus)}`);
+      updateUi();
+      updateDetails();
+    }
+
+    function endGame() {
+      state.gameOver = true;
+      state.waveActive = false;
+      ui.modalTitle.textContent = "The base fell.";
+      ui.modalCopy.textContent = `You survived ${state.wave} wave${state.wave === 1 ? "" : "s"}. Restart with a new defense plan and keep mines near the road.`;
+      ui.startBtn.textContent = "Restart defense";
+      ui.modal.classList.remove("hidden");
+      ui.waveBtn.disabled = true;
+    }
+
+    function updateUi() {
+      ui.scrap.textContent = Math.floor(state.scrap);
+      ui.lives.textContent = Math.max(0, state.lives);
+      ui.wave.textContent = state.wave;
+      ui.threat.textContent = enemies.length + state.spawnQueue.length;
+      if (ui.waveMeter) ui.waveMeter.style.transform = `scaleX(${waveProgress()})`;
+      ui.waveBtn.textContent = state.waveActive ? "Wave active" : state.wave === 0 ? "Start wave" : "Next wave";
+      ui.waveBtn.disabled = !state.started || state.waveActive || state.gameOver;
+      updateBuildButtons();
+    }
+
+    function updateBuildButtons() {
+      ui.buildButtons.forEach((button) => {
+        const type = button.dataset.build;
+        button.classList.toggle("active", state.placing === type);
+        button.disabled = state.gameOver || !state.started || state.scrap < towerStats[type].cost;
+      });
+    }
+
+    function waveProgress() {
+      if (!state.waveActive || state.waveTotal === 0) return 0;
+      const remaining = enemies.length + state.spawnQueue.length;
+      return Math.max(0.02, 1 - remaining / state.waveTotal);
+    }
+
+    function notify(text) {
+      ui.notice.textContent = text;
+      ui.notice.classList.add("show");
+      clearTimeout(notify.timer);
+      notify.timer = setTimeout(() => ui.notice.classList.remove("show"), 1450);
+    }
+
+    function screenPulse() {
+      canvas.animate(
+        [
+          { filter: "brightness(1) saturate(1)" },
+          { filter: "brightness(1.25) saturate(1.2)" },
+          { filter: "brightness(1) saturate(1)" }
+        ],
+        { duration: 190, easing: "cubic-bezier(.2,.7,.2,1)" }
+      );
+    }
+
+    function distanceToPath(point) {
+      let best = Infinity;
+      for (let i = 0; i < path.length - 1; i++) {
+        best = Math.min(best, distanceToSegment2D(point, path[i], path[i + 1]));
+      }
+      return best;
+    }
+
+    function distanceToSegment2D(p, a, b) {
+      const abx = b.x - a.x;
+      const abz = b.z - a.z;
+      const apx = p.x - a.x;
+      const apz = p.z - a.z;
+      const ab2 = abx * abx + abz * abz;
+      const t = Math.max(0, Math.min(1, (apx * abx + apz * abz) / ab2));
+      const x = a.x + abx * t;
+      const z = a.z + abz * t;
+      return Math.hypot(p.x - x, p.z - z);
+    }
+
+    function resize() {
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+      camera.aspect = width / height;
+      camera.updateProjectionMatrix();
+      renderer.setSize(width, height, false);
+    }
+  </script>
+</body>
+</html>
