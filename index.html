@@ -163,6 +163,16 @@
     .button.primary { background: #74352e; border-color: rgba(255,139,119,0.35); }
     .button.primary:hover { background: #864136; }
     .button:disabled { cursor: not-allowed; opacity: .45; }
+    .button.compact {
+      min-width: 48px;
+      padding-inline: 10px;
+      font-family: var(--mono);
+    }
+    .button.toggled {
+      color: #ffe4b6;
+      border-color: rgba(219,166,74,0.45);
+      background: rgba(219,166,74,0.15);
+    }
 
     .sidepanel {
       width: 274px;
@@ -293,6 +303,29 @@
       text-transform: uppercase;
     }
 
+    .intel-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 7px;
+    }
+
+    .intel-cell {
+      padding: 8px;
+      border-radius: 10px;
+      border: 1px solid rgba(244,237,220,0.1);
+      background: rgba(0,0,0,0.16);
+      font: 700 11px/1.2 var(--mono);
+      color: #ddcfb5;
+    }
+
+    .intel-cell span {
+      display: block;
+      margin-bottom: 4px;
+      color: var(--muted);
+      font-size: 9px;
+      text-transform: uppercase;
+    }
+
     .notice {
       position: fixed;
       left: 50%;
@@ -410,6 +443,9 @@
       <div class="stat"><span>Wave</span><strong id="wave">0</strong></div>
       <div class="stat"><span>Threat</span><strong id="threat">0</strong></div>
       <button class="button primary" id="waveBtn">Start wave</button>
+      <button class="button compact" id="pauseBtn">II</button>
+      <button class="button compact" id="speedBtn">1x</button>
+      <button class="button compact toggled" id="soundBtn">SFX</button>
     </div>
 
     <aside class="sidepanel" id="sidepanel">
@@ -485,6 +521,9 @@
       wave: document.getElementById("wave"),
       threat: document.getElementById("threat"),
       waveBtn: document.getElementById("waveBtn"),
+      pauseBtn: document.getElementById("pauseBtn"),
+      speedBtn: document.getElementById("speedBtn"),
+      soundBtn: document.getElementById("soundBtn"),
       waveMeter: document.getElementById("waveMeter"),
       sidepanel: document.getElementById("sidepanel"),
       details: document.getElementById("details"),
@@ -527,6 +566,10 @@
       spawnTimer: 0,
       waveTotal: 0,
       escaped: 0,
+      paused: false,
+      speed: 1,
+      soundEnabled: true,
+      maxLives: 20,
       preview: {
         type: null,
         tower: null,
@@ -538,6 +581,7 @@
     const towers = [];
     const effects = [];
     const blocked = [];
+    const audio = createAudioSystem();
 
     const mats = {
       ground: new THREE.MeshStandardMaterial({ color: 0x22271c, roughness: 0.96, metalness: 0.02 }),
@@ -547,6 +591,7 @@
       zombie: new THREE.MeshStandardMaterial({ color: 0x5f7745, roughness: 0.82 }),
       runner: new THREE.MeshStandardMaterial({ color: 0x879a51, roughness: 0.82 }),
       brute: new THREE.MeshStandardMaterial({ color: 0x6d4b3f, roughness: 0.82 }),
+      boss: new THREE.MeshStandardMaterial({ color: 0x8c3d31, roughness: 0.74, emissive: 0x1a0503 }),
       hit: new THREE.MeshStandardMaterial({ color: 0xffe0a7, roughness: 0.35, emissive: 0x4a210f }),
       dark: new THREE.MeshStandardMaterial({ color: 0x191b18, roughness: 0.82 }),
       metal: new THREE.MeshStandardMaterial({ color: 0x747160, roughness: 0.42, metalness: 0.32 }),
@@ -573,17 +618,155 @@
 
     ui.startBtn.addEventListener("click", startGame);
     ui.howBtn.addEventListener("click", () => {
+      audio.resume();
+      audio.play("click");
       notify("Pick a defense, click the field, start waves");
     });
     ui.waveBtn.addEventListener("click", startWave);
+    ui.pauseBtn.addEventListener("click", () => {
+      audio.resume();
+      state.paused = !state.paused;
+      audio.play(state.paused ? "pause" : "click");
+      updateUi();
+      notify(state.paused ? "Defense paused" : "Defense resumed");
+    });
+    ui.speedBtn.addEventListener("click", () => {
+      audio.resume();
+      state.speed = state.speed === 1 ? 1.5 : state.speed === 1.5 ? 2 : 1;
+      audio.play("click");
+      updateUi();
+      notify(`Speed ${state.speed}x`);
+    });
+    ui.soundBtn.addEventListener("click", () => {
+      state.soundEnabled = !state.soundEnabled;
+      audio.setEnabled(state.soundEnabled);
+      audio.resume();
+      audio.play("click");
+      updateUi();
+    });
     ui.buildButtons.forEach((button) => {
       button.addEventListener("click", () => {
+        audio.resume();
         const type = button.dataset.build;
         if (!state.started || state.gameOver) return;
         setPlacing(state.placing === type ? null : type);
         setSelected(null);
+        audio.play("click");
       });
     });
+
+    function createAudioSystem() {
+      let ctx = null;
+      let master = null;
+      let enabled = true;
+      let ambient = null;
+
+      function ensure() {
+        if (ctx) return;
+        const AudioContext = window.AudioContext || window.webkitAudioContext;
+        if (!AudioContext) return;
+        ctx = new AudioContext();
+        master = ctx.createGain();
+        master.gain.value = 0.28;
+        master.connect(ctx.destination);
+        startAmbient();
+      }
+
+      function startAmbient() {
+        if (!ctx || ambient) return;
+        const low = ctx.createOscillator();
+        const trem = ctx.createOscillator();
+        const tremGain = ctx.createGain();
+        const drone = ctx.createGain();
+        low.type = "sine";
+        low.frequency.value = 44;
+        trem.type = "sine";
+        trem.frequency.value = 0.18;
+        tremGain.gain.value = 0.025;
+        drone.gain.value = 0.035;
+        trem.connect(tremGain);
+        tremGain.connect(drone.gain);
+        low.connect(drone);
+        drone.connect(master);
+        low.start();
+        trem.start();
+        ambient = { low, trem, drone };
+      }
+
+      function resume() {
+        ensure();
+        if (ctx?.state === "suspended") ctx.resume();
+      }
+
+      function tone(freq, duration, type = "sine", volume = 0.12, sweep = 0, delay = 0) {
+        if (!enabled) return;
+        ensure();
+        if (!ctx || !master) return;
+        const now = ctx.currentTime + delay;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (sweep) osc.frequency.exponentialRampToValueAtTime(Math.max(24, freq + sweep), now + duration);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.exponentialRampToValueAtTime(volume, now + 0.012);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        osc.connect(gain);
+        gain.connect(master);
+        osc.start(now);
+        osc.stop(now + duration + 0.03);
+      }
+
+      function noise(duration, volume = 0.16, cutoff = 800, delay = 0) {
+        if (!enabled) return;
+        ensure();
+        if (!ctx || !master) return;
+        const now = ctx.currentTime + delay;
+        const buffer = ctx.createBuffer(1, ctx.sampleRate * duration, ctx.sampleRate);
+        const data = buffer.getChannelData(0);
+        for (let i = 0; i < data.length; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / data.length);
+        const source = ctx.createBufferSource();
+        const filter = ctx.createBiquadFilter();
+        const gain = ctx.createGain();
+        source.buffer = buffer;
+        filter.type = "lowpass";
+        filter.frequency.setValueAtTime(cutoff, now);
+        gain.gain.setValueAtTime(volume, now);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        source.connect(filter);
+        filter.connect(gain);
+        gain.connect(master);
+        source.start(now);
+      }
+
+      function play(name) {
+        if (!enabled) return;
+        switch (name) {
+          case "click": tone(420, 0.06, "triangle", 0.055, 120); break;
+          case "place": tone(180, 0.09, "square", 0.07, 90); tone(330, 0.12, "triangle", 0.04, -80, 0.04); break;
+          case "upgrade": tone(260, 0.08, "triangle", 0.06, 160); tone(520, 0.14, "sine", 0.055, 220, 0.07); break;
+          case "recycle": tone(150, 0.12, "sawtooth", 0.06, -70); break;
+          case "shoot": tone(620, 0.045, "square", 0.035, -260); break;
+          case "sniper": tone(940, 0.055, "triangle", 0.06, -440); noise(0.05, 0.025, 2400); break;
+          case "mine": noise(0.55, 0.24, 540); tone(76, 0.34, "sine", 0.16, -28); break;
+          case "death": tone(96, 0.16, "sawtooth", 0.05, -42); break;
+          case "baseHit": noise(0.22, 0.16, 340); tone(74, 0.22, "square", 0.08, -26); break;
+          case "wave": tone(148, 0.12, "triangle", 0.08, 120); tone(222, 0.18, "triangle", 0.06, 190, 0.1); break;
+          case "clear": tone(320, 0.1, "sine", 0.055, 140); tone(520, 0.2, "sine", 0.05, 180, 0.09); break;
+          case "pause": tone(120, 0.08, "triangle", 0.05, -40); break;
+          case "error": tone(92, 0.12, "square", 0.08, -20); break;
+          case "gameOver": noise(0.7, 0.12, 260); tone(110, 0.7, "sine", 0.12, -65); break;
+        }
+      }
+
+      function setEnabled(value) {
+        enabled = value;
+        ensure();
+        if (master) master.gain.setTargetAtTime(value ? 0.28 : 0.0001, ctx.currentTime, 0.04);
+      }
+
+      return { resume, play, setEnabled };
+    }
 
     function setupScene() {
       const hemi = new THREE.HemisphereLight(0xf3e6c6, 0x222816, 1.45);
@@ -702,6 +885,8 @@
     }
 
     function startGame() {
+      audio.resume();
+      audio.play("wave");
       clearGame();
       state.started = true;
       state.gameOver = false;
@@ -714,6 +899,8 @@
       state.spawnTimer = 0;
       state.waveTotal = 0;
       state.escaped = 0;
+      state.paused = false;
+      state.speed = 1;
       ui.modal.classList.add("hidden");
       hidePlacementPreview();
       updateUi();
@@ -735,6 +922,7 @@
     }
 
     function startWave() {
+      audio.resume();
       if (!state.started || state.waveActive || state.gameOver) return;
       state.wave += 1;
       state.waveActive = true;
@@ -743,6 +931,7 @@
       state.waveTotal = state.spawnQueue.length;
       state.spawnTimer = 0.25;
       ui.waveBtn.disabled = true;
+      audio.play("wave");
       notify(`Wave ${state.wave} incoming`);
       updateUi();
       updateDetails();
@@ -754,6 +943,7 @@
       for (let i = 0; i < baseCount; i++) queue.push("normal");
       if (wave >= 2) for (let i = 0; i < 2 + Math.floor(wave * 1.2); i++) queue.push("runner");
       if (wave >= 3) for (let i = 0; i < Math.floor(wave * 0.9); i++) queue.push("brute");
+      if (wave % 5 === 0) queue.push("boss");
       return shuffle(queue);
     }
 
@@ -770,7 +960,8 @@
       const spec = {
         normal: { hp: 58 * waveScale, speed: 1.8 + state.wave * 0.05, reward: 13, mat: mats.zombie, scale: 1 },
         runner: { hp: 42 * waveScale, speed: 2.65 + state.wave * 0.07, reward: 15, mat: mats.runner, scale: 0.86 },
-        brute: { hp: 155 * waveScale, speed: 1.18 + state.wave * 0.035, reward: 28, mat: mats.brute, scale: 1.25 }
+        brute: { hp: 155 * waveScale, speed: 1.18 + state.wave * 0.035, reward: 28, mat: mats.brute, scale: 1.25 },
+        boss: { hp: 560 * waveScale, speed: 0.92 + state.wave * 0.02, reward: 120, mat: mats.boss, scale: 1.65 }
       }[type];
 
       const group = new THREE.Group();
@@ -818,6 +1009,7 @@
 
     function onPointerDown(event) {
       if (!state.started || state.gameOver || event.target !== canvas) return;
+      audio.resume();
       const hit = pointerToGround(event);
       if (!hit) return;
 
@@ -826,6 +1018,7 @@
         setPlacing(null);
         setSelected(nearest);
         updateDetails();
+        audio.play("click");
         notify("Defense selected");
         return;
       }
@@ -870,6 +1063,7 @@
       setPlacing(null);
       updateUi();
       updateDetails();
+      audio.play("place");
       notify(`${stat.name} placed`);
     }
 
@@ -905,7 +1099,10 @@
 
     function canPlace(type, position, options = {}) {
       const error = placementError(type, position);
-      if (error && !options.silent) notify(error);
+      if (error && !options.silent) {
+        notify(error);
+        audio.play("error");
+      }
       return !error;
     }
 
@@ -1079,13 +1276,56 @@
           <div>${state.placing === "mine" ? "Mines sit close to the road and blast nearby zombies." : "Towers need clear ground outside the path."}</div>
         `;
       } else {
+        const next = waveIntel(state.wave + (state.waveActive ? 0 : 1));
+        const repairCost = getRepairCost();
+        const canRepair = state.lives < state.maxLives && state.scrap >= repairCost;
         ui.details.innerHTML = `
           <div><strong>Scrap economy</strong> rewards kills and wave survival.</div>
-          <div>Build before the wave. Upgrade towers between attacks.</div>
+          <div>${state.waveActive ? "Hold the road until the wave clears." : "Build, repair, or start the next wave."}</div>
+          <div class="intel-grid">
+            <div class="intel-cell"><span>Next wave</span>${next.label}</div>
+            <div class="intel-cell"><span>Infected</span>${next.total}</div>
+            <div class="intel-cell"><span>Fast</span>${next.runner}</div>
+            <div class="intel-cell"><span>Heavy</span>${next.brute}${next.boss ? " + boss" : ""}</div>
+          </div>
           <div class="meter"><i id="waveMeter" style="transform: scaleX(${waveProgress()})"></i></div>
+          <button class="button primary" id="repairBtn" ${!canRepair ? "disabled" : ""}>Repair base ${repairCost}</button>
         `;
         ui.waveMeter = document.getElementById("waveMeter");
+        document.getElementById("repairBtn")?.addEventListener("click", repairBase);
       }
+    }
+
+    function waveIntel(wave) {
+      const normal = 7 + wave * 3;
+      const runner = wave >= 2 ? 2 + Math.floor(wave * 1.2) : 0;
+      const brute = wave >= 3 ? Math.floor(wave * 0.9) : 0;
+      const boss = wave % 5 === 0 ? 1 : 0;
+      return {
+        label: boss ? `Wave ${wave} breach` : `Wave ${wave}`,
+        total: normal + runner + brute + boss,
+        runner,
+        brute,
+        boss
+      };
+    }
+
+    function getRepairCost() {
+      return 55 + state.wave * 8;
+    }
+
+    function repairBase() {
+      const cost = getRepairCost();
+      if (state.lives >= state.maxLives || state.scrap < cost) {
+        audio.play("error");
+        return;
+      }
+      state.scrap -= cost;
+      state.lives = Math.min(state.maxLives, state.lives + 4);
+      audio.play("upgrade");
+      updateUi();
+      updateDetails();
+      notify("Base patched");
     }
 
     function upgradeCost(tower) {
@@ -1106,6 +1346,7 @@
       tower.group.scale.setScalar(1 + tower.level * 0.05);
       updateUi();
       updateDetails();
+      audio.play("upgrade");
       notify("Defense upgraded");
     }
 
@@ -1118,17 +1359,21 @@
       setSelected(null);
       updateUi();
       updateDetails();
+      audio.play("recycle");
       notify("Defense recycled");
     }
 
     function loop() {
-      const dt = Math.min(clock.getDelta(), 0.05);
-      if (state.started && !state.gameOver) {
+      const rawDt = Math.min(clock.getDelta(), 0.05);
+      const dt = rawDt * state.speed;
+      if (state.started && !state.gameOver && !state.paused) {
         updateSpawns(dt);
         updateEnemies(dt);
         updateTowers(dt);
         updateEffects(dt);
         checkWaveEnd();
+      } else {
+        updateEffects(rawDt);
       }
       renderer.render(scene, camera);
     }
@@ -1161,10 +1406,11 @@
         }
 
         if (enemy.segment >= path.length - 2 && enemy.distanceOnSegment >= segmentLength) {
-          state.lives -= enemy.type === "brute" ? 2 : 1;
+          state.lives -= enemy.type === "boss" ? 4 : enemy.type === "brute" ? 2 : 1;
           state.escaped += 1;
           removeEnemy(enemy, false);
           updateUi();
+          audio.play("baseHit");
           screenPulse();
           if (state.lives <= 0) endGame();
           continue;
@@ -1245,6 +1491,7 @@
       const line = new THREE.Line(geometry, tower.type === "sniper" ? mats.sniperBeam.clone() : mats.beam.clone());
       scene.add(line);
       effects.push({ line, life: 0.12, maxLife: 0.12 });
+      audio.play(tower.type === "sniper" ? "sniper" : "shoot");
       if (tower.type === "sniper") addImpact(to, 0xb7e0a1);
       else addImpact(to, 0xffcf8a);
     }
@@ -1269,6 +1516,7 @@
       ring.rotation.x = -Math.PI / 2;
       scene.add(ring);
       effects.push({ mesh: ring, life: 0.48, maxLife: 0.48, expand: radius / 0.22 });
+      audio.play("mine");
       screenPulse();
     }
 
@@ -1288,6 +1536,7 @@
       enemies.splice(enemies.indexOf(enemy), 1);
       if (killed) {
         state.scrap += enemy.reward;
+        audio.play("death");
         updateUi();
       }
     }
@@ -1315,6 +1564,7 @@
       const bonus = 45 + state.wave * 14 - state.escaped * 4;
       state.scrap += Math.max(20, bonus);
       ui.waveBtn.disabled = false;
+      audio.play("clear");
       notify(`Wave clear. Bonus scrap ${Math.max(20, bonus)}`);
       updateUi();
       updateDetails();
@@ -1328,6 +1578,7 @@
       ui.startBtn.textContent = "Restart defense";
       ui.modal.classList.remove("hidden");
       ui.waveBtn.disabled = true;
+      audio.play("gameOver");
     }
 
     function updateUi() {
@@ -1338,6 +1589,14 @@
       if (ui.waveMeter) ui.waveMeter.style.transform = `scaleX(${waveProgress()})`;
       ui.waveBtn.textContent = state.waveActive ? "Wave active" : state.wave === 0 ? "Start wave" : "Next wave";
       ui.waveBtn.disabled = !state.started || state.waveActive || state.gameOver;
+      ui.pauseBtn.textContent = state.paused ? "▶" : "II";
+      ui.pauseBtn.classList.toggle("toggled", state.paused);
+      ui.pauseBtn.disabled = !state.started || state.gameOver;
+      ui.speedBtn.textContent = `${state.speed}x`;
+      ui.speedBtn.classList.toggle("toggled", state.speed > 1);
+      ui.speedBtn.disabled = !state.started || state.gameOver;
+      ui.soundBtn.textContent = state.soundEnabled ? "SFX" : "OFF";
+      ui.soundBtn.classList.toggle("toggled", state.soundEnabled);
       updateBuildButtons();
     }
 
